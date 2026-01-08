@@ -1,0 +1,518 @@
+<!doctype html>
+<html lang="hr" class="h-full">
+ <head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>75 Soft Challenge Tracker</title>
+  <script src="/_sdk/data_sdk.js"></script>
+  <script src="/_sdk/element_sdk.js"></script>
+  <script src="https://cdn.tailwindcss.com"></script>
+  <link href="https://fonts.googleapis.com/css2?family=Poppins:wght@400;500;600;700&amp;display=swap" rel="stylesheet">
+  <style>
+    body {
+      box-sizing: border-box;
+      font-family: 'Poppins', sans-serif;
+    }
+    
+    .checkbox-custom {
+      appearance: none;
+      width: 24px;
+      height: 24px;
+      border: 2px solid #94a3b8;
+      border-radius: 6px;
+      cursor: pointer;
+      position: relative;
+      transition: all 0.2s;
+    }
+    
+    .checkbox-custom:checked {
+      background-color: #f472b6;
+      border-color: #f472b6;
+    }
+    
+    .checkbox-custom:checked::after {
+      content: '✓';
+      position: absolute;
+      color: white;
+      font-size: 16px;
+      font-weight: bold;
+      top: 50%;
+      left: 50%;
+      transform: translate(-50%, -50%);
+    }
+    
+    .notes-input {
+      border: 1px solid #e2e8f0;
+      border-radius: 6px;
+      padding: 6px 10px;
+      font-size: 13px;
+      width: 100%;
+      transition: border-color 0.2s;
+    }
+    
+    .notes-input:focus {
+      outline: none;
+      border-color: #3b82f6;
+    }
+    
+    .challenge-table {
+      background: white;
+      border-radius: 12px;
+      overflow: hidden;
+      box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+    
+    .challenge-table table {
+      width: 100%;
+      border-collapse: collapse;
+    }
+    
+    .challenge-table th {
+      background: linear-gradient(135deg, #fbcfe8 0%, #fce7f3 100%);
+      padding: 16px;
+      text-align: left;
+      font-weight: 600;
+      border-bottom: 2px solid #f9a8d4;
+    }
+    
+    .challenge-table th:first-child {
+      width: 150px;
+    }
+    
+    .challenge-table td {
+      padding: 16px;
+      border-bottom: 1px solid #fce7f3;
+      vertical-align: top;
+    }
+    
+    .challenge-table tr:last-child td {
+      border-bottom: none;
+    }
+    
+    .cell-content {
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+    
+    .loading-spinner {
+      border: 3px solid #f3f4f6;
+      border-top: 3px solid #3b82f6;
+      border-radius: 50%;
+      width: 20px;
+      height: 20px;
+      animation: spin 1s linear infinite;
+    }
+    
+    @keyframes spin {
+      0% { transform: rotate(0deg); }
+      100% { transform: rotate(360deg); }
+    }
+  </style>
+  <style>@view-transition { navigation: auto; }</style>
+ </head>
+ <body class="h-full">
+  <div id="app" class="w-full h-full overflow-auto" style="background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);">
+   <div class="max-w-6xl mx-auto px-6 py-8">
+    <div class="text-center mb-8">
+     <h1 id="mainTitle" class="text-5xl font-bold text-white mb-2">75 Soft Challenge</h1>
+     <p id="subtitle" class="text-xl text-white opacity-90">Pratite svoj napredak kroz 75 dana</p>
+    </div>
+    <div class="bg-white rounded-2xl shadow-2xl p-6 mb-6">
+     <div class="flex items-center justify-between mb-6"><button id="prevDay" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-6 py-3 rounded-lg transition-all shadow-md"> ← Prethodni dan </button>
+      <div class="text-center">
+       <div class="text-3xl font-bold text-purple-700" id="currentDay">
+        Dan 1
+       </div>
+       <div class="text-sm text-gray-500">
+        od 75 dana
+       </div>
+      </div><button id="nextDay" class="bg-purple-600 hover:bg-purple-700 text-white font-semibold px-6 py-3 rounded-lg transition-all shadow-md"> Sljedeći dan → </button>
+     </div>
+    </div>
+    <div id="tableContainer" class="challenge-table"></div>
+    <div id="loadingOverlay" class="fixed inset-0 bg-black bg-opacity-50 flex items-center justify-center" style="display: none; z-index: 1000;">
+     <div class="bg-white rounded-lg p-6 flex items-center gap-3">
+      <div class="loading-spinner"></div><span class="text-gray-700">Spremam promjene...</span>
+     </div>
+    </div>
+   </div>
+  </div>
+  <script>
+    const PEOPLE = ['Bruna', 'Karla', 'Petra', 'Vedrana'];
+    const CATEGORIES = [
+      { name: 'Vježba', emoji: '💪' },
+      { name: 'Koraci', emoji: '👟' },
+      { name: 'Prehrana', emoji: '🥗' },
+      { name: 'Čitanje', emoji: '📚' },
+      { name: 'Voda', emoji: '💧' }
+    ];
+    
+    let currentDay = 1;
+    let allData = [];
+    let isUpdating = false;
+    
+    const defaultConfig = {
+      challenge_title: "75 Soft Challenge",
+      subtitle: "Pratite svoj napredak kroz 75 dana",
+      background_color: "#ec4899",
+      surface_color: "#fdf2f8",
+      text_color: "#831843",
+      primary_action_color: "#db2777",
+      secondary_action_color: "#f472b6",
+      font_family: "Poppins",
+      font_size: 16
+    };
+    
+    const dataHandler = {
+      onDataChanged(data) {
+        allData = data;
+        renderPeople();
+      }
+    };
+    
+    async function initializeApp() {
+      const initResult = await window.dataSdk.init(dataHandler);
+      if (!initResult.isOk) {
+        console.error("Failed to initialize data SDK");
+        return;
+      }
+      
+      if (window.elementSdk) {
+        window.elementSdk.init({
+          defaultConfig,
+          onConfigChange: async (config) => {
+            const titleElement = document.getElementById('mainTitle');
+            const subtitleElement = document.getElementById('subtitle');
+            
+            if (titleElement) {
+              titleElement.textContent = config.challenge_title || defaultConfig.challenge_title;
+              titleElement.style.fontSize = `${(config.font_size || defaultConfig.font_size) * 3}px`;
+              titleElement.style.fontFamily = `${config.font_family || defaultConfig.font_family}, sans-serif`;
+              titleElement.style.color = config.text_color || defaultConfig.text_color;
+            }
+            
+            if (subtitleElement) {
+              subtitleElement.textContent = config.subtitle || defaultConfig.subtitle;
+              subtitleElement.style.fontSize = `${(config.font_size || defaultConfig.font_size) * 1.25}px`;
+              subtitleElement.style.fontFamily = `${config.font_family || defaultConfig.font_family}, sans-serif`;
+            }
+            
+            document.getElementById('app').style.background = `linear-gradient(135deg, ${config.background_color || defaultConfig.background_color} 0%, ${config.primary_action_color || defaultConfig.primary_action_color} 100%)`;
+            
+            const buttons = document.querySelectorAll('#prevDay, #nextDay');
+            buttons.forEach(btn => {
+              btn.style.backgroundColor = config.primary_action_color || defaultConfig.primary_action_color;
+              btn.style.fontSize = `${config.font_size || defaultConfig.font_size}px`;
+              btn.style.fontFamily = `${config.font_family || defaultConfig.font_family}, sans-serif`;
+            });
+            
+            const cards = document.querySelectorAll('.person-card');
+            cards.forEach(card => {
+              card.style.backgroundColor = config.surface_color || defaultConfig.surface_color;
+            });
+            
+            const allText = document.querySelectorAll('.person-card h2, .person-card .category-row span');
+            allText.forEach(text => {
+              text.style.color = config.text_color || defaultConfig.text_color;
+              text.style.fontFamily = `${config.font_family || defaultConfig.font_family}, sans-serif`;
+            });
+          },
+          mapToCapabilities: (config) => ({
+            recolorables: [
+              {
+                get: () => config.background_color || defaultConfig.background_color,
+                set: (value) => {
+                  if (window.elementSdk) {
+                    window.elementSdk.config.background_color = value;
+                    window.elementSdk.setConfig({ background_color: value });
+                  }
+                }
+              },
+              {
+                get: () => config.surface_color || defaultConfig.surface_color,
+                set: (value) => {
+                  if (window.elementSdk) {
+                    window.elementSdk.config.surface_color = value;
+                    window.elementSdk.setConfig({ surface_color: value });
+                  }
+                }
+              },
+              {
+                get: () => config.text_color || defaultConfig.text_color,
+                set: (value) => {
+                  if (window.elementSdk) {
+                    window.elementSdk.config.text_color = value;
+                    window.elementSdk.setConfig({ text_color: value });
+                  }
+                }
+              },
+              {
+                get: () => config.primary_action_color || defaultConfig.primary_action_color,
+                set: (value) => {
+                  if (window.elementSdk) {
+                    window.elementSdk.config.primary_action_color = value;
+                    window.elementSdk.setConfig({ primary_action_color: value });
+                  }
+                }
+              },
+              {
+                get: () => config.secondary_action_color || defaultConfig.secondary_action_color,
+                set: (value) => {
+                  if (window.elementSdk) {
+                    window.elementSdk.config.secondary_action_color = value;
+                    window.elementSdk.setConfig({ secondary_action_color: value });
+                  }
+                }
+              }
+            ],
+            borderables: [],
+            fontEditable: {
+              get: () => config.font_family || defaultConfig.font_family,
+              set: (value) => {
+                if (window.elementSdk) {
+                  window.elementSdk.config.font_family = value;
+                  window.elementSdk.setConfig({ font_family: value });
+                }
+              }
+            },
+            fontSizeable: {
+              get: () => config.font_size || defaultConfig.font_size,
+              set: (value) => {
+                if (window.elementSdk) {
+                  window.elementSdk.config.font_size = value;
+                  window.elementSdk.setConfig({ font_size: value });
+                }
+              }
+            }
+          }),
+          mapToEditPanelValues: (config) => new Map([
+            ["challenge_title", config.challenge_title || defaultConfig.challenge_title],
+            ["subtitle", config.subtitle || defaultConfig.subtitle]
+          ])
+        });
+      }
+      
+      setupEventListeners();
+      renderPeople();
+    }
+    
+    function setupEventListeners() {
+      document.getElementById('prevDay').addEventListener('click', () => {
+        if (currentDay > 1) {
+          currentDay--;
+          updateDayDisplay();
+          renderPeople();
+        }
+      });
+      
+      document.getElementById('nextDay').addEventListener('click', () => {
+        if (currentDay < 75) {
+          currentDay++;
+          updateDayDisplay();
+          renderPeople();
+        }
+      });
+    }
+    
+    function updateDayDisplay() {
+      document.getElementById('currentDay').textContent = `Dan ${currentDay}`;
+    }
+    
+    function getRecordKey(day, person, category) {
+      return `${day}-${person}-${category}`;
+    }
+    
+    function findRecord(day, person, category) {
+      return allData.find(r => 
+        r.day === day && 
+        r.person === person && 
+        r.category === category
+      );
+    }
+    
+    function showLoading() {
+      document.getElementById('loadingOverlay').style.display = 'flex';
+    }
+    
+    function hideLoading() {
+      document.getElementById('loadingOverlay').style.display = 'none';
+    }
+    
+    async function handleCheckboxChange(day, person, category, checked) {
+      if (isUpdating) return;
+      
+      isUpdating = true;
+      showLoading();
+      
+      const existingRecord = findRecord(day, person, category);
+      
+      if (existingRecord) {
+        const updatedRecord = { ...existingRecord, completed: checked };
+        const result = await window.dataSdk.update(updatedRecord);
+        
+        if (!result.isOk) {
+          console.error("Failed to update record");
+        }
+      } else {
+        if (allData.length >= 999) {
+          hideLoading();
+          isUpdating = false;
+          const messageDiv = document.createElement('div');
+          messageDiv.className = 'fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg';
+          messageDiv.textContent = 'Dostignut je maksimalni broj unosa (999). Molimo obrišite neke podatke.';
+          document.body.appendChild(messageDiv);
+          setTimeout(() => messageDiv.remove(), 4000);
+          return;
+        }
+        
+        const result = await window.dataSdk.create({
+          day,
+          person,
+          category,
+          completed: checked,
+          notes: ""
+        });
+        
+        if (!result.isOk) {
+          console.error("Failed to create record");
+        }
+      }
+      
+      hideLoading();
+      isUpdating = false;
+    }
+    
+    async function handleNotesChange(day, person, category, notes) {
+      if (isUpdating) return;
+      
+      const existingRecord = findRecord(day, person, category);
+      
+      if (existingRecord) {
+        isUpdating = true;
+        showLoading();
+        
+        const updatedRecord = { ...existingRecord, notes };
+        const result = await window.dataSdk.update(updatedRecord);
+        
+        if (!result.isOk) {
+          console.error("Failed to update notes");
+        }
+        
+        hideLoading();
+        isUpdating = false;
+      } else {
+        if (notes.trim()) {
+          if (allData.length >= 999) {
+            const messageDiv = document.createElement('div');
+            messageDiv.className = 'fixed top-4 right-4 bg-red-500 text-white px-6 py-3 rounded-lg shadow-lg';
+            messageDiv.textContent = 'Dostignut je maksimalni broj unosa (999). Molimo obrišite neke podatke.';
+            document.body.appendChild(messageDiv);
+            setTimeout(() => messageDiv.remove(), 4000);
+            return;
+          }
+          
+          isUpdating = true;
+          showLoading();
+          
+          const result = await window.dataSdk.create({
+            day,
+            person,
+            category,
+            completed: false,
+            notes
+          });
+          
+          if (!result.isOk) {
+            console.error("Failed to create record with notes");
+          }
+          
+          hideLoading();
+          isUpdating = false;
+        }
+      }
+    }
+    
+    function renderPeople() {
+      const container = document.getElementById('tableContainer');
+      
+      let tableHTML = '<table><thead><tr><th style="font-family: ' + 
+        (window.elementSdk?.config.font_family || defaultConfig.font_family) + 
+        ', sans-serif; color: ' + 
+        (window.elementSdk?.config.text_color || defaultConfig.text_color) + 
+        '; font-size: ' + 
+        (window.elementSdk?.config.font_size || defaultConfig.font_size) + 
+        'px;">Ime</th>';
+      
+      CATEGORIES.forEach(cat => {
+        tableHTML += '<th style="font-family: ' + 
+          (window.elementSdk?.config.font_family || defaultConfig.font_family) + 
+          ', sans-serif; color: ' + 
+          (window.elementSdk?.config.text_color || defaultConfig.text_color) + 
+          '; font-size: ' + 
+          (window.elementSdk?.config.font_size || defaultConfig.font_size) + 
+          'px;">' + cat.emoji + ' ' + cat.name + '</th>';
+      });
+      
+      tableHTML += '</tr></thead><tbody>';
+      
+      PEOPLE.forEach(person => {
+        tableHTML += '<tr><td style="font-weight: 600; font-family: ' + 
+          (window.elementSdk?.config.font_family || defaultConfig.font_family) + 
+          ', sans-serif; color: ' + 
+          (window.elementSdk?.config.text_color || defaultConfig.text_color) + 
+          '; font-size: ' + 
+          (window.elementSdk?.config.font_size || defaultConfig.font_size) + 
+          'px;">' + person + '</td>';
+        
+        CATEGORIES.forEach(cat => {
+          const existingRecord = findRecord(currentDay, person, cat.name);
+          const recordKey = getRecordKey(currentDay, person, cat.name);
+          
+          tableHTML += '<td><div class="cell-content">';
+          tableHTML += '<input type="checkbox" class="checkbox-custom" data-person="' + person + 
+            '" data-category="' + cat.name + '" ' + 
+            (existingRecord?.completed ? 'checked' : '') + '>';
+          tableHTML += '<input type="text" class="notes-input" placeholder="Napomene..." ' +
+            'data-person="' + person + '" data-category="' + cat.name + 
+            '" value="' + (existingRecord?.notes || '') + 
+            '" style="font-family: ' + 
+            (window.elementSdk?.config.font_family || defaultConfig.font_family) + 
+            ', sans-serif; font-size: ' + 
+            ((window.elementSdk?.config.font_size || defaultConfig.font_size) * 0.85) + 
+            'px;">';
+          tableHTML += '</div></td>';
+        });
+        
+        tableHTML += '</tr>';
+      });
+      
+      tableHTML += '</tbody></table>';
+      container.innerHTML = tableHTML;
+      
+      // Add event listeners after rendering
+      container.querySelectorAll('.checkbox-custom').forEach(checkbox => {
+        checkbox.addEventListener('change', (e) => {
+          const person = e.target.dataset.person;
+          const category = e.target.dataset.category;
+          handleCheckboxChange(currentDay, person, category, e.target.checked);
+        });
+      });
+      
+      container.querySelectorAll('.notes-input').forEach(input => {
+        let debounceTimer;
+        input.addEventListener('input', (e) => {
+          const person = e.target.dataset.person;
+          const category = e.target.dataset.category;
+          clearTimeout(debounceTimer);
+          debounceTimer = setTimeout(() => {
+            handleNotesChange(currentDay, person, category, e.target.value);
+          }, 800);
+        });
+      });
+    }
+    
+    document.addEventListener('DOMContentLoaded', initializeApp);
+  </script>
+ <script>(function(){function c(){var b=a.contentDocument||a.contentWindow.document;if(b){var d=b.createElement('script');d.innerHTML="window.__CF$cv$params={r:'9baad1c79493ec28',t:'MTc2Nzg2NjEyOC4wMDAwMDA='};var a=document.createElement('script');a.nonce='';a.src='/cdn-cgi/challenge-platform/scripts/jsd/main.js';document.getElementsByTagName('head')[0].appendChild(a);";b.getElementsByTagName('head')[0].appendChild(d)}}if(document.body){var a=document.createElement('iframe');a.height=1;a.width=1;a.style.position='absolute';a.style.top=0;a.style.left=0;a.style.border='none';a.style.visibility='hidden';document.body.appendChild(a);if('loading'!==document.readyState)c();else if(window.addEventListener)document.addEventListener('DOMContentLoaded',c);else{var e=document.onreadystatechange||function(){};document.onreadystatechange=function(b){e(b);'loading'!==document.readyState&&(document.onreadystatechange=e,c())}}}})();</script></body>
+</html>
